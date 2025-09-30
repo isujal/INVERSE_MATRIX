@@ -1,0 +1,654 @@
+package org.firstinspires.ftc.teamcode.AllNewAuto.BlueSample.Worlds;
+
+import com.acmerobotics.roadrunner.AccelConstraint;
+import com.acmerobotics.roadrunner.Action;
+import com.acmerobotics.roadrunner.AngularVelConstraint;
+import com.acmerobotics.roadrunner.InstantAction;
+import com.acmerobotics.roadrunner.MinVelConstraint;
+import com.acmerobotics.roadrunner.ParallelAction;
+import com.acmerobotics.roadrunner.Pose2d;
+import com.acmerobotics.roadrunner.ProfileAccelConstraint;
+import com.acmerobotics.roadrunner.SequentialAction;
+import com.acmerobotics.roadrunner.SleepAction;
+import com.acmerobotics.roadrunner.TranslationalVelConstraint;
+import com.acmerobotics.roadrunner.Vector2d;
+import com.acmerobotics.roadrunner.VelConstraint;
+import com.acmerobotics.roadrunner.ftc.Actions;
+import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.eventloop.opmode.Disabled;
+import com.qualcomm.robotcore.eventloop.opmode.LinearOpMode;
+
+import org.firstinspires.ftc.teamcode.MecanumDrive;
+import org.firstinspires.ftc.teamcode.Sequences.KSleep;
+import org.firstinspires.ftc.teamcode.Sequences2.AutoSeq.ASample_Score_PickP;
+import org.firstinspires.ftc.teamcode.VisionUtils.LimeLightUtils;
+import org.firstinspires.ftc.teamcode.hardware.Globals;
+import org.firstinspires.ftc.teamcode.hardware.RobotHardware;
+import org.firstinspires.ftc.teamcode.instantcommands.BucketCommand;
+import org.firstinspires.ftc.teamcode.instantcommands.BucketFlapCommand;
+import org.firstinspires.ftc.teamcode.instantcommands.ClutchCommand;
+import org.firstinspires.ftc.teamcode.instantcommands.ElbowCommand;
+import org.firstinspires.ftc.teamcode.instantcommands.ElevatorCommand;
+import org.firstinspires.ftc.teamcode.instantcommands.IntakeGripperCommand;
+import org.firstinspires.ftc.teamcode.instantcommands.ShoulderCommand;
+import org.firstinspires.ftc.teamcode.instantcommands.SpecimenGripCommand;
+import org.firstinspires.ftc.teamcode.instantcommands.ViperCommand;
+import org.firstinspires.ftc.teamcode.instantcommands.WristCommand;
+import org.firstinspires.ftc.teamcode.instantcommands.XExtensionCommand;
+import org.firstinspires.ftc.teamcode.subsystem.ElevatorSubsystem;
+import org.firstinspires.ftc.teamcode.subsystem.IntakeSubsystem;
+import org.firstinspires.ftc.teamcode.subsystem.SpecimenSubsystem;
+import org.opencv.core.Point;
+
+import java.util.Arrays;
+
+//CURRENTLY WORKING BEST
+
+//try velocity pe lifter down
+@Deprecated
+@Disabled
+@Autonomous(group = "SAMPLE AUTO", name = "🔵 Sample 1+?  W")
+public class Blue_Sample_1_7_W extends LinearOpMode {
+
+    //TODO PRESET POSES
+
+    private Vector2d PRE_FIRST_PICK = new Vector2d(-58.5, -53);
+
+    /*NEVER CHANGE Y POSE JUST ALTER EXTESNION FOR 2ND & 3RD */
+    private int SEC_PICK_Y = 1000;
+    private Vector2d SEC_PICK = new Vector2d(-63.5, -52);//-64, -52
+
+    private int THIRD_PICK_Y = 1100;
+    private Vector2d THIRD_PICK = new Vector2d(-67, -51);//66
+
+    //TODO LL POSES
+    private static int LL_DETECT_TIME = 200;
+    //LL SUBMERSSIBLE POSES
+    private Pose2d LL_Pick4 = new Pose2d(-22.1, -10, Math.toRadians(0));
+    private Pose2d LL_Pick3 = new Pose2d(-22.01, -9, Math.toRadians(0));
+    private Pose2d LL_Pick2 = new Pose2d(-22.001, -7, Math.toRadians(0));
+    private Pose2d LL_Pick1 = new Pose2d(-22.0001, -5.5, Math.toRadians(0));
+
+    //LL BUCKET POSES
+    private Pose2d LL_score1 = new Pose2d(-53.0001, -58, Math.toRadians(50));
+    private Pose2d LL_score2 = new Pose2d(-53.001, -58, Math.toRadians(50));
+    private Pose2d LL_score3 = new Pose2d(-52.01, -58, Math.toRadians(50));
+    private Pose2d LL_score4 = new Pose2d(-52.1, -58, Math.toRadians(50));
+
+
+    private final RobotHardware robot = RobotHardware.getInstance();
+    //Subsystems
+    IntakeSubsystem intake = null;
+    SpecimenSubsystem specimen = null;
+    ElevatorSubsystem elevator = null;
+    //Drive
+    private MecanumDrive drive = null;
+
+    //TODO  LIME-LIGHT STUFF BEGINS =========================================================================================================================
+    private boolean orient = false;
+    private Point position = new Point(0, -1);
+    public LimeLightUtils limeUtil = null;
+    public static double state = 1;
+
+    AccelConstraint baseAccelConstraint2 = new ProfileAccelConstraint(-45, 90);
+    AccelConstraint baseAccelConstraint3 = new ProfileAccelConstraint(-45, 100);
+    VelConstraint baseVelConstraint = new MinVelConstraint(Arrays.asList(new TranslationalVelConstraint(90), new AngularVelConstraint(Math.PI / 2)));
+
+
+    @Override
+    public void runOpMode() throws InterruptedException {
+        robot.init(hardwareMap, telemetry);
+
+        intake = new IntakeSubsystem(robot);
+        specimen = new SpecimenSubsystem(robot);
+        elevator = new ElevatorSubsystem(robot);
+        limeUtil = new LimeLightUtils(hardwareMap);
+
+        Pose2d startPose = new Pose2d(-41, -64, Math.toRadians(90));
+        drive = new MecanumDrive(hardwareMap, startPose);
+
+        Thread limelightThread = new Thread(() -> {
+            while (opModeIsActive()) {
+                limeUtil.clear_samples();
+                limeUtil.filter_color(limeUtil.limelight3A.getLatestResult(), telemetry, "BlueYellow");
+                synchronized (this) {
+                    update_target_sample();
+                    limeUtil.getExtYawWrist(position, orient, telemetry);
+                }
+                limeUtil.print_samples(telemetry);
+                telemetry.update();
+            }
+        });
+
+        //TODO ===============================================TRAJECTORIES =============================================================
+        Action trajectoryAction = drive.actionBuilder(startPose)
+                .afterTime(0, () -> {
+                            new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.A_B1_SAMPLE_PREPICK);
+                            new ElevatorCommand(elevator, ElevatorSubsystem.ElevatorState.AUTO_HIGH_BASKET);//ext
+                            new ElbowCommand(intake, IntakeSubsystem.ElbowState.A_B1_SAMPLE_PREPICK);
+                            new WristCommand(intake, IntakeSubsystem.WristState.A_B1_SAMPLE_PREPICK);
+                            new ViperCommand(intake, IntakeSubsystem.ViperState.INIT);
+
+                        }
+                )
+                //BUCKET STARTS MOVING **TIMING IS IMP**
+                .afterTime(0.1, () -> new BucketCommand(specimen, SpecimenSubsystem.BucketState.AUTO_DROP_XTRA_SAFE))
+                .afterTime(0.3, () -> {
+                    new XExtensionCommand(intake, IntakeSubsystem.XExtensionState.EXTREME);
+                })
+                .afterTime(0.8, () -> {
+                    new ViperCommand(intake, IntakeSubsystem.ViperState.AUTOB1VIPER);
+                }) //1
+
+                //TODO PRELOAD DROP AND 1ST SAMPLE PICK    (Note AVOID CHANGING y MIGHT EFFECT DROPPING)
+                .strafeToLinearHeading(PRE_FIRST_PICK, Math.toRadians(68))
+                .stopAndAdd(() -> {
+                    //a1  pick
+                    new ASample_Score_PickP(intake, elevator, specimen, IntakeSubsystem.ShoulderState.A_B1_SAMPLE_PICK, IntakeSubsystem.ElbowState.A_B1_SAMPLE_PICK, 0.1, 0.3, "PRELOAD_FIRST");//0.3
+                })
+                .waitSeconds(0.5)
+                .stopAndAdd(() -> {
+                    new IntakeGripperCommand(intake, IntakeSubsystem.IntakeGripperState.OPEN);
+                    new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.SAMPLE_PRE_PICK);
+                    new KSleep(0.05);
+                    new BucketFlapCommand(specimen, SpecimenSubsystem.BuckFlapState.CLOSE);
+                    new ElevatorCommand(elevator, ElevatorSubsystem.ElevatorState.AUTO_HIGH_BASKET);
+                })
+                .afterTime(0.1, () -> {
+                    new ElbowCommand(intake, IntakeSubsystem.ElbowState.SAMPLE_PREPICK);
+                    new WristCommand(intake, IntakeSubsystem.WristState.SAMPLE_PICK);
+                    new BucketCommand(specimen, SpecimenSubsystem.BucketState.AUTO_DROP_XTRA_SAFE);
+                    new ViperCommand(intake, IntakeSubsystem.ViperState.INIT);
+                    Actions.runBlocking(new InstantAction(() -> intake.extendXtend(SEC_PICK_Y, 1)));
+                })
+                //TODO 1ST SAMPLE SCORE AND 2ND SAMPLE PICK
+                .strafeToLinearHeading(SEC_PICK, Math.toRadians(83.5))//-61, -52.5b
+                .waitSeconds(0.4)//0.4
+                .stopAndAdd(() -> {
+                    new ASample_Score_PickP(intake, elevator, specimen, IntakeSubsystem.ShoulderState.SAMPLE_PICK, IntakeSubsystem.ElbowState.SAMPLE_PICK, 0.1, 0.3, "ALL");
+                })
+                .waitSeconds(0.5)
+                .stopAndAdd(() -> {
+                    new IntakeGripperCommand(intake, IntakeSubsystem.IntakeGripperState.OPEN);
+                    new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.A_B3_SAMPLE_PREPICK);//3rd
+                    new KSleep(0.05);
+                    new BucketFlapCommand(specimen, SpecimenSubsystem.BuckFlapState.CLOSE);
+                    new ElevatorCommand(elevator, ElevatorSubsystem.ElevatorState.AUTO_HIGH_BASKET);
+                })
+                .afterTime(0.1, () -> {
+                    new ElbowCommand(intake, IntakeSubsystem.ElbowState.A_B3_SAMPLE_PREPICK);//3rd
+                    new BucketCommand(specimen, SpecimenSubsystem.BucketState.AUTO_DROP_XTRA_SAFE);
+                    new WristCommand(intake, IntakeSubsystem.WristState.A_B3_SAMPLE_PICK);
+                    Actions.runBlocking(new InstantAction(() -> intake.extendXtend(THIRD_PICK_Y, 1)));//TODO 3RD SAMPLE PICK Y
+                })
+                .afterTime(0.2, () -> {
+                    Actions.runBlocking(
+                            new SequentialAction(
+                                    new InstantAction(() -> new ViperCommand(intake, IntakeSubsystem.ViperState.AUTOB3VIPER))//0.7339
+//                                    new InstantAction(() -> intake.setWristWithViper(0.7, 0.7339)))
+                            ));
+                })
+//               TODO 2ST SAMPLE SCORE AND 3ND SAMPLE PICK AND SCORE
+
+                .strafeToLinearHeading(THIRD_PICK, Math.toRadians(95))
+                .waitSeconds(0.45)
+                .stopAndAdd(() -> {
+                    //b3 pick
+                    new ASample_Score_PickP(intake, elevator, specimen, IntakeSubsystem.ShoulderState.A_B3_SAMPLE_PICK, IntakeSubsystem.ElbowState.A_B3_SAMPLE_PICK, 0.1, 0.3, "PRELOAD_FIRST");
+                })
+                .waitSeconds(0.5)
+                .stopAndAdd(() -> {
+                    new IntakeGripperCommand(intake, IntakeSubsystem.IntakeGripperState.OPEN);
+                    new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.SAMPLE_PRE_PICK);
+                    new KSleep(0.05);
+                    new BucketFlapCommand(specimen, SpecimenSubsystem.BuckFlapState.CLOSE);
+                    new ElevatorCommand(elevator, ElevatorSubsystem.ElevatorState.AUTO_HIGH_BASKET);
+                    new KSleep(0.05);
+                    new BucketCommand(specimen, SpecimenSubsystem.BucketState.AUTO_DROP_XTRA_SAFE);
+                    new KSleep(0.8);//0.75
+                    new ASample_Score_PickP(intake, elevator, specimen, 0, 0, "THIRD");
+                })
+                .afterTime(0.25, () -> {
+                    new ElevatorCommand(elevator, ElevatorSubsystem.ElevatorState.HOME);
+                    new BucketFlapCommand(specimen, SpecimenSubsystem.BuckFlapState.OPEN);
+                    new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.SAMPLE_PRE_PICK);
+                    new XExtensionCommand(intake, IntakeSubsystem.XExtensionState.HOME);
+                    new WristCommand(intake, IntakeSubsystem.WristState.SAMPLE_PICK);
+                })
+                .afterTime(0.35, () -> new BucketCommand(specimen, SpecimenSubsystem.BucketState.INIT)
+                )
+                .afterTime(0.85, () -> {
+                    new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.AUTO_SAMPLE_TRANSFER);//TODO CANT BE THIS NEED TO TAKE VALUE ELSE IT WILL PUSH BUCKET.
+                    new XExtensionCommand(intake, IntakeSubsystem.XExtensionState.HOME);
+                    new ElbowCommand(intake, IntakeSubsystem.ElbowState.SAMPLE_PICK);
+                })
+                .setReversed(true)
+                .setTangent(Math.toRadians(0))
+                .splineToLinearHeading(LL_Pick1, Math.toRadians(0))//10
+
+                .build();
+
+
+        if (opModeInInit()) {
+            telemetry.addLine("ROBOT INIT MODE");
+            Actions.runBlocking(new SequentialAction(
+                    new InstantAction(() -> new BucketFlapCommand(specimen, SpecimenSubsystem.BuckFlapState.CLOSE)),
+                    new SleepAction(0.6),
+                    new InstantAction(() -> new ClutchCommand(elevator, ElevatorSubsystem.CLutchState.INIT)),
+
+                    new InstantAction(() -> new SpecimenGripCommand(specimen, SpecimenSubsystem.SpecimenGripState.GRIP_CLOSE)),
+                    new InstantAction(() -> new ViperCommand(intake, IntakeSubsystem.ViperState.INIT)),
+                    new InstantAction(() -> new IntakeGripperCommand(intake, IntakeSubsystem.IntakeGripperState.OPEN)),
+                    new InstantAction(() -> new ElbowCommand(intake, IntakeSubsystem.ElbowState.INIT)),
+                    new InstantAction(() -> new WristCommand(intake, IntakeSubsystem.WristState.SAMPLE_PICK)),
+                    new InstantAction(() -> new XExtensionCommand(intake, IntakeSubsystem.XExtensionState.HOME)),
+                    new InstantAction(() -> new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.SAMPLE_DROP))
+
+            ));
+
+        }
+        telemetry.setMsTransmissionInterval(100);
+        limeUtil.limelight3A.pipelineSwitch(0);
+        state = 1;
+        waitForStart();
+        limeUtil.limelight3A.start();
+        limelightThread.start();
+
+
+        while (opModeIsActive() && !isStopRequested()) {
+
+            if (state == 1) {
+                Actions.runBlocking(new SequentialAction(
+                        trajectoryAction
+                ));
+                state = 2;
+            }
+
+            if (state == 2) {
+                sleep(LL_DETECT_TIME);
+                synchronized (this) {
+                    Actions.runBlocking(
+                            new SequentialAction(
+                                    new InstantAction(() -> intake.extendXExtension(limeUtil.ext_target, 1)),
+                                    new ParallelAction(
+                                            new InstantAction(() -> new IntakeGripperCommand(intake, IntakeSubsystem.IntakeGripperState.OPEN)),
+                                            new InstantAction(() -> intake.setWrist(limeUtil.wrist_target)),
+                                            new InstantAction(() -> intake.setShoulder(Globals.shoulderSamplePrePick)),
+                                            new InstantAction(() -> intake.setElbow(Globals.elbowSamplePrePick)),
+                                            new InstantAction(() -> intake.setViper(limeUtil.viper_target))
+                                    ),
+                                    new SleepAction(0.49),//0.4
+                                    new InstantAction(() -> new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.SAMPLE_PICK)),
+                                    new InstantAction(() -> robot.elbow.setPosition(0.12)),//new ElbowCommand(intake, IntakeSubsystem.ElbowState.SAMPLE_PICK)
+                                    new SleepAction(0.15),//0.125
+                                    new InstantAction(() -> new IntakeGripperCommand(intake, IntakeSubsystem.IntakeGripperState.CLOSE)),
+                                    new SleepAction(0.2)
+                            ));
+                    state = 3;
+                }
+            }
+            //TODO GOING TO SCORE 1ST LLSAMPLE AND RETURN TO PICK 2ND LLSAMPLE
+            Action LLbucketDrop1 = drive.actionBuilder(drive.pose)
+                    .afterTime(0, () -> {
+                        new ViperCommand(intake, IntakeSubsystem.ViperState.INIT);
+                        Actions.runBlocking(
+                                new ParallelAction(
+                                        new InstantAction(() -> new WristCommand(intake, IntakeSubsystem.WristState.SAMPLE_DROP)),
+                                        new InstantAction(() -> new XExtensionCommand(intake, IntakeSubsystem.XExtensionState.HOME)),
+                                        new InstantAction(() -> new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.SAMPLE_DROP)),
+                                        new InstantAction(() -> new ElbowCommand(intake, IntakeSubsystem.ElbowState.SAMPLE_DROP))
+                                ));
+                    })
+                    .afterTime(0.45, () -> {
+                        new IntakeGripperCommand(intake, IntakeSubsystem.IntakeGripperState.OPEN);
+                        new BucketFlapCommand(specimen, SpecimenSubsystem.BuckFlapState.CLOSE);
+                    })
+                    .afterTime(0.6, () -> {
+                        new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.SAMPLE_PRE_PICK);
+                        new ElbowCommand(intake, IntakeSubsystem.ElbowState.SAMPLE_PICK);
+                    })
+                    .afterTime(0.7, () -> {
+                        new ElevatorCommand(elevator, ElevatorSubsystem.ElevatorState.HIGH_BASKET_EXT);
+
+                    })
+                    .afterTime(0.9, () -> {
+                        new BucketCommand(specimen, SpecimenSubsystem.BucketState.AUTO_DROP_SAFE);
+                    })
+                    .setTangent(Math.toRadians(-170))
+                    .splineToLinearHeading(LL_score1, Math.toRadians(-120), null, baseAccelConstraint2)//-53.2001, -55
+                    .stopAndAdd(() -> new BucketFlapCommand(specimen, SpecimenSubsystem.BuckFlapState.OPEN))
+
+                    //TODO SUBMERSSIBLE TRAJECTORY FOR 2ND LLSAMPLE PICK
+                    .setReversed(false)
+                    .afterTime(0.1, () -> {
+                        Actions.runBlocking(new InstantAction(() -> robot.bucket.setPosition(0.244)));
+                        new ElevatorCommand(elevator, ElevatorSubsystem.ElevatorState.HOME);
+                        new BucketFlapCommand(specimen, SpecimenSubsystem.BuckFlapState.OPEN);
+                        new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.SAMPLE_PRE_PICK);
+                        new XExtensionCommand(intake, IntakeSubsystem.XExtensionState.HOME);
+                        new WristCommand(intake, IntakeSubsystem.WristState.SAMPLE_PICK);
+                    })
+                    .afterTime(0.9, () -> {
+                        Actions.runBlocking(new InstantAction(() -> robot.intakeShoulder.setPosition(0.0056)));
+                        new XExtensionCommand(intake, IntakeSubsystem.XExtensionState.HOME);
+                        new ElbowCommand(intake, IntakeSubsystem.ElbowState.SAMPLE_PICK);
+                    })
+                    .setTangent(Math.toRadians(80))
+                    .splineToLinearHeading(LL_Pick2, Math.toRadians(10), null, baseAccelConstraint2)//10
+                    .build();
+
+
+            if (state == 3) {
+                Actions.runBlocking(new SequentialAction(
+                                LLbucketDrop1
+                        )
+                );
+                state = 4;
+            }
+            if (state == 4) {
+                sleep(LL_DETECT_TIME);//400Best
+                synchronized (this) {
+                    Actions.runBlocking(
+                            new SequentialAction(
+                                    new InstantAction(() -> intake.extendXExtension(limeUtil.ext_target, 1)),
+                                    new ParallelAction(
+                                            new InstantAction(() -> new IntakeGripperCommand(intake, IntakeSubsystem.IntakeGripperState.OPEN)),
+                                            new InstantAction(() -> intake.setWrist(limeUtil.wrist_target)),
+                                            new InstantAction(() -> intake.setShoulder(Globals.shoulderSamplePrePick)),
+                                            new InstantAction(() -> intake.setElbow(0.12)),//Globals.elbowSamplePrePick)
+                                            new InstantAction(() -> intake.setViper(limeUtil.viper_target))
+                                    ),
+                                    new SleepAction(0.49),//0.4
+                                    new InstantAction(() -> new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.SAMPLE_PICK)),
+//                                    new InstantAction(() -> robot.elbow.setPosition(0.12)),//new ElbowCommand(intake, IntakeSubsystem.ElbowState.SAMPLE_PICK)
+                                    new SleepAction(0.15),//0.125
+                                    new InstantAction(() -> new IntakeGripperCommand(intake, IntakeSubsystem.IntakeGripperState.CLOSE)),
+                                    new SleepAction(0.2)
+                            ));
+                    state = 5;
+                }
+            }
+            //TODO GOING TO SCORE 2ND LLSAMPLE AND RETURN TO PICK 3RD LLSAMPLE
+            Action LLbucketDrop2 = drive.actionBuilder(drive.pose)
+                    .afterTime(0, () -> {
+                        new ViperCommand(intake, IntakeSubsystem.ViperState.INIT);
+                        Actions.runBlocking(
+                                new ParallelAction(
+                                        new InstantAction(() -> new WristCommand(intake, IntakeSubsystem.WristState.SAMPLE_DROP)),
+                                        new InstantAction(() -> new XExtensionCommand(intake, IntakeSubsystem.XExtensionState.HOME)),
+                                        new InstantAction(() -> new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.SAMPLE_DROP)),
+                                        new InstantAction(() -> new ElbowCommand(intake, IntakeSubsystem.ElbowState.SAMPLE_DROP))
+                                ));
+                    })
+                    .afterTime(0.45, () -> {
+                        new IntakeGripperCommand(intake, IntakeSubsystem.IntakeGripperState.OPEN);
+                        new BucketFlapCommand(specimen, SpecimenSubsystem.BuckFlapState.CLOSE);
+                    })
+                    .afterTime(0.6, () -> {
+                        new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.SAMPLE_PRE_PICK);
+                        new ElbowCommand(intake, IntakeSubsystem.ElbowState.SAMPLE_PICK);
+                    })
+
+                    .afterTime(0.7, () -> {
+                        new ElevatorCommand(elevator, ElevatorSubsystem.ElevatorState.HIGH_BASKET_EXT);
+
+                    })
+                    .afterTime(0.9, () -> {
+                        new BucketCommand(specimen, SpecimenSubsystem.BucketState.AUTO_DROP_SAFE);
+                    })
+                    .setTangent(Math.toRadians(-170))
+                    .splineToLinearHeading(LL_score2, Math.toRadians(-120), null, baseAccelConstraint2)//-53.2001, -55
+                    .stopAndAdd(() -> new BucketFlapCommand(specimen, SpecimenSubsystem.BuckFlapState.OPEN))
+
+                    //TODO SUBMERSSIBLE TRAJECTORY FOR 3RD LLSAMPLE PICK
+                    .setReversed(false)
+                    .afterTime(0.1, () -> {
+                        Actions.runBlocking(new InstantAction(() -> robot.bucket.setPosition(0.244)));
+                        new ElevatorCommand(elevator, ElevatorSubsystem.ElevatorState.HOME);
+                        new BucketFlapCommand(specimen, SpecimenSubsystem.BuckFlapState.OPEN);
+                        new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.SAMPLE_PRE_PICK);
+                        new XExtensionCommand(intake, IntakeSubsystem.XExtensionState.HOME);
+                        new WristCommand(intake, IntakeSubsystem.WristState.SAMPLE_PICK);
+                    })
+                    .afterTime(0.9, () -> {
+                        Actions.runBlocking(new InstantAction(() -> robot.intakeShoulder.setPosition(0.0056)));
+                        new XExtensionCommand(intake, IntakeSubsystem.XExtensionState.HOME);
+                        new ElbowCommand(intake, IntakeSubsystem.ElbowState.SAMPLE_PICK);
+                    })
+                    .setTangent(Math.toRadians(80))
+                    .splineToLinearHeading(LL_Pick3, Math.toRadians(10), null, baseAccelConstraint2)//10
+                    .build();
+
+            if (state == 5) {
+                Actions.runBlocking(new SequentialAction(
+                                LLbucketDrop2
+                        )
+                );
+                state = 6;
+            }
+            if (state == 6) {
+                sleep(LL_DETECT_TIME);//400
+                synchronized (this) {
+                    Actions.runBlocking(
+                            new SequentialAction(
+                                    new InstantAction(() -> intake.extendXExtension(limeUtil.ext_target, 1)),
+                                    new ParallelAction(
+                                            new InstantAction(() -> new IntakeGripperCommand(intake, IntakeSubsystem.IntakeGripperState.OPEN)),
+                                            new InstantAction(() -> intake.setWrist(limeUtil.wrist_target)),
+                                            new InstantAction(() -> intake.setShoulder(Globals.shoulderSamplePrePick)),
+                                            new InstantAction(() -> intake.setElbow(0.12)),//Globals.elbowSamplePrePick)
+                                            new InstantAction(() -> intake.setViper(limeUtil.viper_target))
+                                    ),
+                                    new SleepAction(0.49),//0.4
+                                    new InstantAction(() -> new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.SAMPLE_PICK)),
+//                                    new InstantAction(() -> robot.elbow.setPosition(0.12)),//new ElbowCommand(intake, IntakeSubsystem.ElbowState.SAMPLE_PICK)
+                                    new SleepAction(0.1),//0.125
+                                    new InstantAction(() -> new IntakeGripperCommand(intake, IntakeSubsystem.IntakeGripperState.CLOSE)),
+                                    new SleepAction(0.2)
+                            ));
+                    state = 7;
+                }
+            }
+
+            //TODO GOING TO SCORE 2ND LLSAMPLE AND RETURN TO PICK 3RD LLSAMPLE
+            Action LLbucketDrop3 = drive.actionBuilder(drive.pose)
+                    .afterTime(0, () -> {
+                        new ViperCommand(intake, IntakeSubsystem.ViperState.INIT);
+                        Actions.runBlocking(
+                                new ParallelAction(
+                                        new InstantAction(() -> new WristCommand(intake, IntakeSubsystem.WristState.SAMPLE_DROP)),
+                                        new InstantAction(() -> new XExtensionCommand(intake, IntakeSubsystem.XExtensionState.HOME)),
+                                        new InstantAction(() -> new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.SAMPLE_DROP)),
+                                        new InstantAction(() -> new ElbowCommand(intake, IntakeSubsystem.ElbowState.SAMPLE_DROP))
+                                ));
+                    })
+                    .afterTime(0.45, () -> {
+                        new IntakeGripperCommand(intake, IntakeSubsystem.IntakeGripperState.OPEN);
+                        new BucketFlapCommand(specimen, SpecimenSubsystem.BuckFlapState.CLOSE);
+                    })
+                    .afterTime(0.6, () -> {
+                        new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.SAMPLE_PRE_PICK);
+                        new ElbowCommand(intake, IntakeSubsystem.ElbowState.SAMPLE_PICK);
+                    })
+
+                    .afterTime(0.7, () -> {
+                        new ElevatorCommand(elevator, ElevatorSubsystem.ElevatorState.HIGH_BASKET_EXT);
+
+                    })
+                    .afterTime(0.9, () -> {
+                        new BucketCommand(specimen, SpecimenSubsystem.BucketState.AUTO_DROP_SAFE);
+                    })
+                    .setTangent(Math.toRadians(-170))
+                    .splineToLinearHeading(LL_score3, Math.toRadians(-120), baseVelConstraint, baseAccelConstraint2)//-53.2001, -55
+                    .stopAndAdd(() -> new BucketFlapCommand(specimen, SpecimenSubsystem.BuckFlapState.OPEN))
+
+                    //TODO SUBMERSSIBLE TRAJECTORY FOR 3RD LLSAMPLE PICK
+                    .setReversed(false)
+                    .afterTime(0.1, () -> {
+                        Actions.runBlocking(new InstantAction(() -> robot.bucket.setPosition(0.244)));
+                        new ElevatorCommand(elevator, ElevatorSubsystem.ElevatorState.HOME);
+                        new BucketFlapCommand(specimen, SpecimenSubsystem.BuckFlapState.OPEN);
+                        new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.SAMPLE_PRE_PICK);
+                        new XExtensionCommand(intake, IntakeSubsystem.XExtensionState.HOME);
+                        new WristCommand(intake, IntakeSubsystem.WristState.SAMPLE_PICK);
+                    })
+                    .afterTime(0.9, () -> {
+                        Actions.runBlocking(new InstantAction(() -> robot.intakeShoulder.setPosition(0.0056)));
+                        new XExtensionCommand(intake, IntakeSubsystem.XExtensionState.HOME);
+                        new ElbowCommand(intake, IntakeSubsystem.ElbowState.SAMPLE_PICK);
+                    })
+                    .setTangent(Math.toRadians(80))
+                    .splineToLinearHeading(LL_Pick4, Math.toRadians(10), null, baseAccelConstraint2)//10
+                    .build();
+
+            if (state == 7) {
+                Actions.runBlocking(new SequentialAction(LLbucketDrop3));
+                state = 8;
+            }
+            if (state == 8) {
+                sleep(LL_DETECT_TIME);//400
+                synchronized (this) {
+                    Actions.runBlocking(
+                            new SequentialAction(
+                                    new InstantAction(() -> intake.extendXExtension(limeUtil.ext_target, 1)),
+                                    new ParallelAction(
+                                            new InstantAction(() -> new IntakeGripperCommand(intake, IntakeSubsystem.IntakeGripperState.OPEN)),
+                                            new InstantAction(() -> intake.setWrist(limeUtil.wrist_target)),
+                                            new InstantAction(() -> intake.setShoulder(Globals.shoulderSamplePrePick)),
+                                            new InstantAction(() -> intake.setElbow(Globals.elbowSamplePrePick)),
+                                            new InstantAction(() -> intake.setViper(limeUtil.viper_target))
+                                    ),
+                                    new SleepAction(0.49),//0.4
+                                    new InstantAction(() -> new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.SAMPLE_PICK)),
+//                                    new InstantAction(() -> robot.elbow.setPosition(0.12)),//new ElbowCommand(intake, IntakeSubsystem.ElbowState.SAMPLE_PICK)
+                                    new SleepAction(0.1),//0.125
+                                    new InstantAction(() -> new IntakeGripperCommand(intake, IntakeSubsystem.IntakeGripperState.CLOSE)),
+                                    new SleepAction(0.2)
+                            ));
+                    state = 9;
+                }
+            }
+            //TODO GOING TO SCORE 2ND LLSAMPLE AND RETURN TO PICK 3RD LLSAMPLE
+            Action LL_Drop_4_PARK = drive.actionBuilder(drive.pose)
+                    .afterTime(0, () -> {
+                        new ViperCommand(intake, IntakeSubsystem.ViperState.INIT);
+                        Actions.runBlocking(
+                                new ParallelAction(
+                                        new InstantAction(() -> new WristCommand(intake, IntakeSubsystem.WristState.SAMPLE_DROP)),
+                                        new InstantAction(() -> new XExtensionCommand(intake, IntakeSubsystem.XExtensionState.HOME)),
+                                        new InstantAction(() -> new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.SAMPLE_DROP)),
+                                        new InstantAction(() -> new ElbowCommand(intake, IntakeSubsystem.ElbowState.SAMPLE_DROP))
+                                ));
+                    })
+                    .afterTime(0.45, () -> {
+                        new IntakeGripperCommand(intake, IntakeSubsystem.IntakeGripperState.OPEN);
+                        new BucketFlapCommand(specimen, SpecimenSubsystem.BuckFlapState.CLOSE);
+                    })
+                    .afterTime(0.6, () -> {
+                        new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.SAMPLE_PRE_PICK);
+                        new ElbowCommand(intake, IntakeSubsystem.ElbowState.SAMPLE_PICK);
+                    })
+
+                    .afterTime(0.7, () -> {
+                        new ElevatorCommand(elevator, ElevatorSubsystem.ElevatorState.HIGH_BASKET_EXT);
+
+                    })
+                    .afterTime(0.9, () -> {
+                        new BucketCommand(specimen, SpecimenSubsystem.BucketState.AUTO_DROP_SAFE);
+                    })
+                    .setTangent(Math.toRadians(-170))
+                    .splineToLinearHeading(LL_score4, Math.toRadians(-120), baseVelConstraint, baseAccelConstraint3)//-53.2001, -55
+                    .stopAndAdd(() -> new BucketFlapCommand(specimen, SpecimenSubsystem.BuckFlapState.OPEN))
+
+                    //TODO SUBMERSSIBLE TRAJECTORY FOR 3RD LLSAMPLE PICK
+                    .setReversed(false)
+                    .afterTime(0.1, () -> {
+                        Actions.runBlocking(new InstantAction(() -> robot.bucket.setPosition(0.244)));
+                        new ElevatorCommand(elevator, ElevatorSubsystem.ElevatorState.HOME);
+                        new BucketFlapCommand(specimen, SpecimenSubsystem.BuckFlapState.OPEN);
+                        new ShoulderCommand(intake, IntakeSubsystem.ShoulderState.SAMPLE_PRE_PICK);
+                        new XExtensionCommand(intake, IntakeSubsystem.XExtensionState.HOME);
+                        new WristCommand(intake, IntakeSubsystem.WristState.SAMPLE_PICK);
+                    })
+                    .afterTime(0.9, () -> {
+                        Actions.runBlocking(new InstantAction(() -> robot.intakeShoulder.setPosition(0.0056)));
+                        new ElbowCommand(intake, IntakeSubsystem.ElbowState.SAMPLE_PICK);
+                    })
+                    //PARK
+                    .setTangent(Math.toRadians(80))
+                    .splineToLinearHeading(LL_Pick4, Math.toRadians(10), baseVelConstraint, baseAccelConstraint3)//10
+                    .build();
+
+            if (state == 9) {
+                Actions.runBlocking(new SequentialAction(
+                                LL_Drop_4_PARK
+                        )
+                );
+                state = 10;
+
+            }
+
+
+            if (state == 10) {
+//                sleep(200);
+                limelightThread.interrupt();
+                state = 11;
+            }
+
+
+        }
+    }
+
+    private void update_target_sample() {
+        try {
+            if (!limeUtil.relevantSamples.isEmpty()) {
+                position = limeUtil.relevantSamples.get(0).field_pos;
+                orient = limeUtil.relevantSamples.get(0).orientation;
+//                pos = orient ? Globals.vertical : Globals.horizontal;
+            }
+
+        } catch (Exception e) {
+            telemetry.addData("No samples to add ", e);
+        }
+    }
+
+}
+
+
+/*BEST BUCKET DROP TILL NOW
+ Action bucketDrop3 = drive.actionBuilder(buckDropPose3)
+                .afterTime(0, () -> {
+                    new WristCommand(intake, IntakeSubsystem.WristState.SAMPLE_PICK);
+                    new ViperCommand(intake, IntakeSubsystem.ViperState.INIT);
+                    Actions.runBlocking(new ParallelAction(
+                            new InstantAction(() -> intake.extendXtend(408, 1)),
+                            new InstantAction(() -> robot.intakeShoulder.setPosition(0.0056)),
+                            new InstantAction(() -> robot.elbow.setPosition(0.656))
+                    ));
+                })
+                .afterTime(0.4, () -> {
+                    new IntakeGripperCommand(intake, IntakeSubsystem.IntakeGripperState.OPEN);
+                    new BucketFlapCommand(specimen, SpecimenSubsystem.BuckFlapState.CLOSE);
+                })
+                .afterTime(0.5, () -> {
+                    new ElbowCommand(intake, IntakeSubsystem.ElbowState.SAMPLE_PICK);
+                })
+                .afterTime(0.6, () -> {
+                    new ElevatorCommand(elevator, ElevatorSubsystem.ElevatorState.HIGH_BASKET_EXT);
+                    new BucketCommand(specimen, SpecimenSubsystem.BucketState.AUTO_DROP_SAFE);
+                })
+
+                .setTangent(Math.toRadians(-170))
+                .splineToLinearHeading(new Pose2d(-53.001, -56, Math.toRadians(50)), Math.toRadians(-120), null, baseAccelConstraint2)//-53.2001, -55
+                .stopAndAdd(() -> new BucketFlapCommand(specimen, SpecimenSubsystem.BuckFlapState.SAFE))
+//                .waitSeconds(0.15)//0.3CB
+                //below part not needed
+//                .afterTime(0.1, () -> {
+//                    new BucketCommand(specimen, SpecimenSubsystem.BucketState.INIT);
+//                    new ElevatorCommand(elevator, ElevatorSubsystem.ElevatorState.HOME);
+//                    new BucketFlapCommand(specimen, SpecimenSubsystem.BuckFlapState.OPEN);
+//
+//                })
+                .build();
+
+ */
